@@ -1,5 +1,5 @@
 resources:
   apps:
     terminal_app:
-      name: "terminalーapp"
+      name: "terminal-app"
       source_code_path: ../app
