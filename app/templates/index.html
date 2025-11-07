@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Databricks Terminal App</title>
+
+    <!-- Xterm.js CSS -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/xterm@5.3.0/css/xterm.css" />
+
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #1e1e1e;
+            font-family: 'Courier New', monospace;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            overflow: hidden;
+        }
+
+        .header {
+            background-color: #2d2d30;
+            color: #cccccc;
+            padding: 12px 20px;
+            border-bottom: 1px solid #3e3e42;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .header h1 {
+            margin: 0;
+            font-size: 18px;
+            font-weight: 500;
+        }
+
+        .status {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            font-size: 12px;
+        }
+
+        .status-indicator {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+            background-color: #4caf50;
+            animation: pulse 2s infinite;
+        }
+
+        .status-indicator.disconnected {
+            background-color: #f44336;
+            animation: none;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        #terminal-container {
+            flex: 1;
+            padding: 10px;
+            overflow: hidden;
+        }
+
+        #terminal {
+            height: 100%;
+            width: 100%;
+        }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>Databricks Terminal</h1>
+        <div class="status">
+            <div class="status-indicator" id="status-indicator"></div>
+            <span id="status-text">Connecting...</span>
+        </div>
+    </div>
+
+    <div id="terminal-container">
+        <div id="terminal"></div>
+    </div>
+
+    <!-- Socket.IO -->
+    <script src="https://cdn.socket.io/4.5.4/socket.io.min.js"></script>
+
+    <!-- Xterm.js and addons -->
+    <script src="https://cdn.jsdelivr.net/npm/xterm@5.3.0/lib/xterm.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xterm-addon-fit@0.8.0/lib/xterm-addon-fit.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/xterm-addon-web-links@0.9.0/lib/xterm-addon-web-links.js"></script>
+
+    <script>
+        // Initialize Socket.IO
+        const socket = io({
+            transports: ['websocket', 'polling']
+        });
+
+        // Initialize Xterm.js
+        const term = new Terminal({
+            cursorBlink: true,
+            fontSize: 14,
+            fontFamily: '"Cascadia Code", Menlo, Monaco, "Courier New", monospace',
+            theme: {
+                background: '#1e1e1e',
+                foreground: '#cccccc',
+                cursor: '#ffffff',
+                black: '#000000',
+                red: '#cd3131',
+                green: '#0dbc79',
+                yellow: '#e5e510',
+                blue: '#2472c8',
+                magenta: '#bc3fbc',
+                cyan: '#11a8cd',
+                white: '#e5e5e5',
+                brightBlack: '#666666',
+                brightRed: '#f14c4c',
+                brightGreen: '#23d18b',
+                brightYellow: '#f5f543',
+                brightBlue: '#3b8eea',
+                brightMagenta: '#d670d6',
+                brightCyan: '#29b8db',
+                brightWhite: '#e5e5e5'
+            },
+            allowProposedApi: true
+        });
+
+        // Add fit addon to auto-resize terminal
+        const fitAddon = new FitAddon.FitAddon();
+        term.loadAddon(fitAddon);
+
+        // Add web links addon
+        const webLinksAddon = new WebLinksAddon.WebLinksAddon();
+        term.loadAddon(webLinksAddon);
+
+        // Open terminal in the container
+        term.open(document.getElementById('terminal'));
+        fitAddon.fit();
+
+        // Status elements
+        const statusIndicator = document.getElementById('status-indicator');
+        const statusText = document.getElementById('status-text');
+
+        // Socket.IO connection handlers
+        socket.on('connect', () => {
+            console.log('Connected to server');
+            statusIndicator.classList.remove('disconnected');
+            statusText.textContent = 'Connected';
+
+            // Send initial terminal size
+            const dimensions = fitAddon.proposeDimensions();
+            if (dimensions) {
+                socket.emit('resize', {
+                    cols: dimensions.cols,
+                    rows: dimensions.rows
+                });
+            }
+        });
+
+        socket.on('disconnect', () => {
+            console.log('Disconnected from server');
+            statusIndicator.classList.add('disconnected');
+            statusText.textContent = 'Disconnected';
+            term.write('\r\n\x1b[31mConnection lost. Please refresh the page.\x1b[0m\r\n');
+        });
+
+        // Handle terminal output from server
+        socket.on('pty-output', (data) => {
+            term.write(data.output);
+        });
+
+        // Handle terminal input from user
+        term.onData((data) => {
+            socket.emit('pty-input', { input: data });
+        });
+
+        // Handle terminal resize
+        function handleResize() {
+            fitAddon.fit();
+            const dimensions = fitAddon.proposeDimensions();
+            if (dimensions) {
+                socket.emit('resize', {
+                    cols: dimensions.cols,
+                    rows: dimensions.rows
+                });
+            }
+        }
+
+        // Resize terminal on window resize
+        window.addEventListener('resize', handleResize);
+
+        // Initial resize
+        setTimeout(handleResize, 100);
+
+        // Handle terminal focus
+        term.focus();
+    </script>
+</body>
+</html>
